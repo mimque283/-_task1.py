@@ -4,15 +4,21 @@ from math import sqrt
 
 
 # ---------- 1. Генератор (замыкание) ----------
+def step(state):
+    # один шаг "перемешивания" 16-битного числа (метод xorshift)
+    state = state ^ ((state << 7) & 0xFFFF)   # сдвиг влево + XOR
+    state = state ^ (state >> 9)              # сдвиг вправо + XOR
+    state = state ^ ((state << 8) & 0xFFFF)   # сдвиг влево + XOR
+    return state
+
+
 def make_prng(seed=44257):
-    state = seed                      # состояние спрятано внутри замыкания
+    # защита: берём младшие 16 бит, а ноль заменяем на 1 (из нуля генератор не выходит)
+    state = (seed & 0xFFFF) or 1      # состояние спрятано внутри замыкания
 
     def next_digit():
         nonlocal state                # разрешаем менять state из внутренней функции
-        # три шага "перемешивания" 16-битного числа (метод xorshift):
-        state = state ^ ((state << 7) & 0xFFFF)   # сдвиг влево + XOR
-        state = state ^ (state >> 9)              # сдвиг вправо + XOR
-        state = state ^ ((state << 8) & 0xFFFF)   # сдвиг влево + XOR
+        state = step(state)
         # из числа 0..65535 делаем цифру 0..9
         return state * 10 // 65536
 
@@ -41,17 +47,13 @@ def evaluate(gen, n):
 
 # ---------- 3. Длина периода ----------
 def period(seed=44257):
-    gen = make_prng(seed)
-    start = seed
-    # повторяем ту же формулу и считаем шаги, пока состояние не вернётся к началу
-    state, steps = start, 0
-    while True:
-        state = state ^ ((state << 7) & 0xFFFF)
-        state = state ^ (state >> 9)
-        state = state ^ ((state << 8) & 0xFFFF)
+    start = (seed & 0xFFFF) or 1      # та же защита, что и в make_prng
+    state, steps = step(start), 1
+    # считаем шаги, пока состояние не вернётся к начальному
+    while state != start:
+        state = step(state)
         steps += 1
-        if state == start:
-            return steps
+    return steps
 
 
 # ---------- 4. Запуск и сравнение ----------
@@ -64,5 +66,11 @@ freqs2, err2 = evaluate(lambda: random.randint(0, 9), N)
 print("цифра  свой      random")
 for d in range(10):
     print(f"  {d}    {freqs1[d]:.5f}   {freqs2[d]:.5f}")
-print(f"RMSE   {err1:.6f}  {err2:.6f}")
+print(f"СКО (в долях)  {err1:.6f}  {err2:.6f}")
 print("Период:", period())
+
+# для сравнения: при N меньше периода (65535) ошибки сопоставимы
+_, e1_small = evaluate(make_prng(), 10000)
+_, e2_small = evaluate(lambda: random.randint(0, 9), 10000)
+print(f"N = 10000: СКО свой {e1_small:.6f}, random {e2_small:.6f}")
+ 
